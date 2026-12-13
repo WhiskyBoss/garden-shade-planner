@@ -1,0 +1,386 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>花園日照陰影規劃 Garden Shade Planner｜太陽位置與遮蔭模擬</title>
+<style>
+:root{--bg:#10160e;--panel:#1a2216;--panel2:#24301e;--ink:#eef3e4;--mut:#a9b89a;--acc:#ffc94d;--acc2:#8fd05f;--bad:#ff7a6b;--line:#37452c}
+*{box-sizing:border-box}html,body{margin:0;padding:0}
+body{background:var(--bg);color:var(--ink);font-family:system-ui,-apple-system,"PingFang TC","Microsoft JhengHei",sans-serif;line-height:1.55}
+header{padding:20px 16px 6px;max-width:1180px;margin:0 auto}
+h1{font-size:clamp(22px,4.5vw,34px);margin:0 0 4px}.sub{color:var(--mut);margin:0 0 6px;font-size:15px}
+main{max-width:1180px;margin:0 auto;padding:10px 16px 24px;display:grid;grid-template-columns:1fr;gap:14px}
+@media(min-width:920px){main{grid-template-columns:minmax(0,1fr) 330px}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px}
+canvas{display:block;width:100%;height:auto;border-radius:10px;background:#2c4423;touch-action:none}
+#board{aspect-ratio:4/3;cursor:crosshair}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--mut);margin-top:8px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0 2px}
+button{background:var(--panel2);color:var(--ink);border:1px solid var(--line);border-radius:9px;padding:9px 13px;font-size:15px;cursor:pointer;min-height:42px}
+button:hover{border-color:var(--acc)}button.primary{background:var(--acc);color:#2a1d05;border-color:var(--acc);font-weight:700}
+button[aria-pressed="true"]{background:var(--acc2);color:#14240a;border-color:var(--acc2);font-weight:700}
+label.ctl{display:block;font-size:14px;color:var(--mut);margin:12px 0 2px}
+label.ctl b{color:var(--ink);float:right;font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;accent-color:var(--acc);height:32px}
+select{width:100%;background:var(--panel2);color:var(--ink);border:1px solid var(--line);border-radius:9px;padding:10px;font-size:15px;min-height:44px}
+.stats{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-top:10px}
+.stat{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:9px 11px}
+.stat .k{font-size:12px;color:var(--mut)}.stat .v{font-size:19px;font-weight:700;font-variant-numeric:tabular-nums}
+table{width:100%;border-collapse:collapse;font-size:14px;margin-top:8px}
+th,td{padding:6px 4px;border-bottom:1px solid var(--line);text-align:left;font-variant-numeric:tabular-nums}
+.note{font-size:13px;color:var(--mut)}footer{max-width:1180px;margin:0 auto;padding:0 16px 28px;color:var(--mut);font-size:13px}
+</style>
+</head>
+<body>
+<header>
+<h1>🌻 花園日照陰影規劃</h1>
+<p class="sub">Garden Shade Planner — 依緯度、日期與時刻計算太陽位置，在俯視圖上放置圍籬、牆、樹與菜畦，推估全天陰影移動與每畦的日照時數，找出喜陽與耐陰植物的最佳位置。</p>
+</header>
+<main>
+<section class="card">
+<canvas id="board" width="800" height="600" aria-label="花園俯視圖"></canvas>
+<div class="legend"><span>🧭 上方為北方</span><span>⬛ 深色＝目前時刻陰影</span><span>🟩 菜畦</span><span>🟫 圍籬／牆</span><span>🌳 樹冠</span><span>☀️ 黃箭頭指向太陽方位</span></div>
+<div class="row" role="group" aria-label="放置工具">
+<button id="toolFence" aria-pressed="true">🟫 圍籬</button>
+<button id="toolWall" aria-pressed="false">🧱 牆</button>
+<button id="toolTree" aria-pressed="false">🌳 樹</button>
+<button id="toolBed" aria-pressed="false">🟩 菜畦</button>
+<button id="toolErase" aria-pressed="false">🧽 刪除</button>
+</div>
+<div class="row">
+<button id="btnPlay" class="primary">▶ 播放全天</button>
+<button id="btnHeat" aria-pressed="false">🔥 日照熱圖</button>
+<button id="btnPreset">範例花園</button>
+<button id="btnClear">清除全部</button>
+</div>
+<p class="note" id="status">點按畫布放置所選物件（圍籬／牆為橫向長條、樹為圓形樹冠、菜畦為矩形）。刪除工具點按物件即可移除。</p>
+<div class="stats">
+<div class="stat"><div class="k">太陽高度角</div><div class="v" id="stAlt">—</div></div>
+<div class="stat"><div class="k">太陽方位角（自北順時針）</div><div class="v" id="stAz">—</div></div>
+<div class="stat"><div class="k">日出／日落（太陽時）</div><div class="v" id="stSun">—</div></div>
+<div class="stat"><div class="k">晝長</div><div class="v" id="stDay">—</div></div>
+</div>
+<h2 style="font-size:18px;margin:16px 0 2px">各菜畦日照時數排名</h2>
+<div id="bedTable"></div>
+<p class="note" id="advice"></p>
+</section>
+<aside class="card">
+<label class="ctl">緯度 Latitude（°，北緯為正）<b id="vLat"></b></label>
+<input type="range" id="rngLat" min="-60" max="65" step="0.5" value="25">
+<label class="ctl">日期（一年中的第幾天）<b id="vDate"></b></label>
+<input type="range" id="rngDate" min="1" max="365" step="1" value="172">
+<label class="ctl">時刻（太陽時）<b id="vTime"></b></label>
+<input type="range" id="rngTime" min="4" max="20" step="0.25" value="10">
+<label class="ctl">新物件高度（公尺）<b id="vHeight"></b></label>
+<input type="range" id="rngHeight" min="0.5" max="10" step="0.5" value="2">
+<label class="ctl">花園寬度（公尺，東西向）<b id="vWidth"></b></label>
+<input type="range" id="rngWidth" min="8" max="40" step="1" value="20">
+<p class="note"><b>模型說明（幾何近似）：</b>太陽赤緯以 δ = −23.44°·cos(360°/365·(N+10)) 近似，時角每小時 15°，不計大氣折射、均時差、經度與時區偏移（時刻為地方太陽時）。遮蔽物視為不透光的垂直稜柱（樹為圓柱樹冠），陰影以光線投射判定：自地面點朝太陽方向的射線若在高度低於遮蔽物處穿過其平面投影，該點即在陰影中。不計散射光、反射、樹冠透光與地形坡度，因此日照時數為「直射日照」的幾何估計，實際植物感受會較柔和。</p>
+<p class="note"><b>判讀：</b>≥6 小時全日照（番茄、辣椒、瓜類）；4–6 小時半日照（豆類、香草）；2–4 小時半陰（葉菜、草莓）；&lt;2 小時全陰（蕨類、玉簪）。熱圖為全園每格的全天直射時數。</p>
+</aside>
+</main>
+<footer><p>免責聲明：本工具為教育與規劃用途的幾何近似模型，太陽位置與陰影結果僅供參考，不保證與實際日照完全相符；種植決策請結合現場觀察（季節、鄰近建築、樹木生長）綜合判斷。</p></footer>
+<script>
+"use strict";
+const D2R=Math.PI/180,R2D=180/Math.PI;
+const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
+
+/* ---------- solar position (geometric approximation) ---------- */
+function declination(dayOfYear){return -23.44*Math.cos(360/365*(dayOfYear+10)*D2R);}
+function solarPosition(latDeg,dayOfYear,hour){
+  const phi=latDeg*D2R,delta=declination(dayOfYear)*D2R;
+  const H=15*(hour-12)*D2R; /* hour angle */
+  const sinAlt=Math.sin(phi)*Math.sin(delta)+Math.cos(phi)*Math.cos(delta)*Math.cos(H);
+  const alt=Math.asin(clamp(sinAlt,-1,1));
+  /* azimuth from north, clockwise */
+  const y=-Math.cos(delta)*Math.sin(H);
+  const x=Math.sin(delta)*Math.cos(phi)-Math.cos(delta)*Math.sin(phi)*Math.cos(H);
+  let az=Math.atan2(y,x)*R2D; if(az<0)az+=360;
+  return {altitude:alt*R2D,azimuth:az,declination:delta*R2D,hourAngle:H*R2D};
+}
+function sunriseSunset(latDeg,dayOfYear){
+  const phi=latDeg*D2R,delta=declination(dayOfYear)*D2R;
+  const cosH=-Math.tan(phi)*Math.tan(delta);
+  if(cosH<-1)return {polar:"day",sunrise:0,sunset:24,dayLength:24};
+  if(cosH>1)return {polar:"night",sunrise:null,sunset:null,dayLength:0};
+  const H=Math.acos(cosH)*R2D/15;
+  return {polar:null,sunrise:12-H,sunset:12+H,dayLength:2*H};
+}
+/* shadow of a vertical pole: length & direction.
+   Coordinates: x = east (m), y = south (m, canvas down). North = -y. */
+function shadowVector(height,altDeg,azDeg){
+  if(altDeg<=0)return null;
+  const L=height/Math.tan(altDeg*D2R),az=azDeg*D2R;
+  return {length:L,dx:-Math.sin(az)*L,dy:Math.cos(az)*L};
+}
+/* ray from point toward sun: p + s*(sinAz,-cosAz); ray height = s*tan(alt).
+   Shadowed if ray enters obstacle footprint at s where s*tanAlt < h. */
+function rayRectEntry(px,py,dx,dy,o){
+  let tmin=0,tmax=Infinity;
+  const axes=[[px,dx,o.x,o.x+o.w],[py,dy,o.y,o.y+o.d]];
+  for(const [p,d,lo,hi] of axes){
+    if(Math.abs(d)<1e-12){if(p<lo||p>hi)return null;}
+    else{let t1=(lo-p)/d,t2=(hi-p)/d;if(t1>t2)[t1,t2]=[t2,t1];
+      tmin=Math.max(tmin,t1);tmax=Math.min(tmax,t2);if(tmin>tmax)return null;}
+  }
+  return tmin;
+}
+function rayCircleEntry(px,py,dx,dy,o){
+  const ox=px-o.x,oy=py-o.y;
+  const b=ox*dx+oy*dy,c=ox*ox+oy*oy-o.r*o.r;
+  if(c<=0)return 0;
+  const disc=b*b-c; if(disc<0)return null;
+  const t=-b-Math.sqrt(disc);
+  return t>=0?t:null;
+}
+function pointInShadow(px,py,obstacles,altDeg,azDeg){
+  if(altDeg<=0)return true; /* night: no direct sun */
+  const az=azDeg*D2R,dx=Math.sin(az),dy=-Math.cos(az);
+  const tanAlt=Math.tan(altDeg*D2R);
+  for(const o of obstacles){
+    const s=(o.type==="tree")?rayCircleEntry(px,py,dx,dy,o):rayRectEntry(px,py,dx,dy,o);
+    if(s!==null&&s*tanAlt<o.h)return true;
+  }
+  return false;
+}
+/* average direct-sun hours over sample points inside a bed */
+function sunHours(bed,obstacles,latDeg,dayOfYear,stepH){
+  stepH=stepH||0.25;
+  const pts=[];
+  const nx=Math.max(1,Math.round(bed.w/0.5)),ny=Math.max(1,Math.round(bed.d/0.5));
+  for(let i=0;i<nx;i++)for(let j=0;j<ny;j++)
+    pts.push([bed.x+(i+0.5)*bed.w/nx,bed.y+(j+0.5)*bed.d/ny]);
+  let total=0;
+  for(let t=stepH/2;t<24;t+=stepH){
+    const sun=solarPosition(latDeg,dayOfYear,t);
+    if(sun.altitude<=0)continue;
+    let lit=0;
+    for(const [px,py] of pts)if(!pointInShadow(px,py,obstacles,sun.altitude,sun.azimuth))lit++;
+    total+=stepH*lit/pts.length;
+  }
+  return total;
+}
+/* heatmap: sun hours on a grid over the garden */
+function heatmap(widthM,depthM,obstacles,latDeg,dayOfYear,cellM){
+  cellM=cellM||1;
+  const cols=Math.max(1,Math.round(widthM/cellM)),rows=Math.max(1,Math.round(depthM/cellM));
+  const grid=[];
+  for(let j=0;j<rows;j++){grid.push(new Array(cols).fill(0));}
+  const stepH=0.5;
+  for(let t=stepH/2;t<24;t+=stepH){
+    const sun=solarPosition(latDeg,dayOfYear,t);
+    if(sun.altitude<=0)continue;
+    for(let j=0;j<rows;j++)for(let i=0;i<cols;i++){
+      const px=(i+0.5)*widthM/cols,py=(j+0.5)*depthM/rows;
+      if(!pointInShadow(px,py,obstacles,sun.altitude,sun.azimuth))grid[j][i]+=stepH;
+    }
+  }
+  return {grid,cols,rows};
+}
+function classify(hours){
+  if(hours>=6)return {key:"full",label:"全日照",plants:"番茄、辣椒、瓜類、向日葵"};
+  if(hours>=4)return {key:"partial",label:"半日照",plants:"豆類、香草、胡蘿蔔"};
+  if(hours>=2)return {key:"partshade",label:"半陰",plants:"葉菜、草莓、繡球"};
+  return {key:"shade",label:"全陰",plants:"蕨類、玉簪、苔蘚"};
+}
+function rankBeds(beds,obstacles,latDeg,dayOfYear){
+  return beds.map((b,i)=>({index:i,name:b.name||("菜畦 "+(i+1)),
+      hours:sunHours(b,obstacles,latDeg,dayOfYear),bed:b}))
+    .sort((a,b)=>b.hours-a.hours)
+    .map(r=>({...r,class:classify(r.hours)}));
+}
+
+/* ---------- state & UI ---------- */
+const state={lat:25,day:172,hour:10,height:2,width:20,tool:"fence",heat:false,playing:false,
+  obstacles:[],beds:[],bedSeq:0};
+function depthM(){return state.width*0.75;}
+function preset(){
+  state.obstacles=[
+    {type:"fence",x:1,y:depthM()-1.2,w:state.width-2,d:0.3,h:1.8},
+    {type:"wall",x:state.width-3.2,y:1,w:0.4,d:depthM()-4,h:3.5},
+    {type:"tree",x:4,y:3.5,r:1.8,h:5},
+    {type:"tree",x:state.width-6,y:depthM()-4,r:1.4,h:4}];
+  state.beds=[
+    {name:"南畦",x:2,y:depthM()-4.5,w:4,d:2},
+    {name:"中央畦",x:state.width/2-2,y:depthM()/2-1,w:4,d:2},
+    {name:"樹下畦",x:2.5,y:5.8,w:3.5,d:2},
+    {name:"東畦",x:state.width-8,y:2,w:3.5,d:2}];
+  state.bedSeq=state.beds.length;
+}
+preset();
+
+const $=id=>document.getElementById(id);
+const canvas=$("board");
+function ctx2d(){try{return canvas&&canvas.getContext?canvas.getContext("2d"):null;}catch(e){return null;}}
+function fmtHour(h){if(h===null||h===undefined)return "—";
+  const hh=Math.floor(h),mm=Math.round((h-hh)*60);
+  return String(hh).padStart(2,"0")+":"+String(mm%60).padStart(2,"0");}
+const MONTHS=[31,28,31,30,31,30,31,31,30,31,30,31];
+function dateLabel(doy){let m=0,d=doy;while(d>MONTHS[m]){d-=MONTHS[m];m++;}
+  return (m+1)+" 月 "+d+" 日（第 "+doy+" 天）";}
+
+function draw(){
+  const ctx=ctx2d(); if(!ctx)return;
+  const W=canvas.width,H=canvas.height,sx=W/state.width,sy=H/depthM();
+  const sun=solarPosition(state.lat,state.day,state.hour);
+  ctx.clearRect(0,0,W,H);
+  ctx.fillStyle="#2c4423";ctx.fillRect(0,0,W,H);
+  if(state.heat){
+    const hm=heatmap(state.width,depthM(),state.obstacles,state.lat,state.day,0.8);
+    const maxH=Math.max(1,sunriseSunset(state.lat,state.day).dayLength);
+    for(let j=0;j<hm.rows;j++)for(let i=0;i<hm.cols;i++){
+      const f=clamp(hm.grid[j][i]/maxH,0,1);
+      ctx.fillStyle="rgb("+Math.round(40+215*f)+","+Math.round(60+140*f)+",40)";
+      ctx.fillRect(i*W/hm.cols,j*H/hm.rows,W/hm.cols+1,H/hm.rows+1);
+    }
+  }
+  /* grid lines each 2 m */
+  ctx.strokeStyle="rgba(255,255,255,0.12)";ctx.lineWidth=1;
+  for(let x=0;x<=state.width;x+=2){ctx.beginPath();ctx.moveTo(x*sx,0);ctx.lineTo(x*sx,H);ctx.stroke();}
+  for(let y=0;y<=depthM();y+=2){ctx.beginPath();ctx.moveTo(0,y*sy);ctx.lineTo(W,y*sy);ctx.stroke();}
+  /* shadows: sample grid for accuracy with all shapes */
+  if(sun.altitude>0&&!state.heat){
+    ctx.fillStyle="rgba(10,14,26,0.55)";
+    const cell=0.25;
+    for(let gy=0;gy<depthM();gy+=cell)for(let gx=0;gx<state.width;gx+=cell){
+      if(pointInShadow(gx+cell/2,gy+cell/2,state.obstacles,sun.altitude,sun.azimuth))
+        ctx.fillRect(gx*sx,gy*sy,cell*sx+1,cell*sy+1);
+    }
+  }
+  if(sun.altitude<=0){ctx.fillStyle="rgba(8,10,24,0.72)";ctx.fillRect(0,0,W,H);}
+  /* beds */
+  ctx.font="14px system-ui";ctx.textAlign="center";
+  for(const b of state.beds){
+    ctx.fillStyle="rgba(120,200,90,0.85)";ctx.fillRect(b.x*sx,b.y*sy,b.w*sx,b.d*sy);
+    ctx.strokeStyle="#dff5c8";ctx.lineWidth=2;ctx.strokeRect(b.x*sx,b.y*sy,b.w*sx,b.d*sy);
+    ctx.fillStyle="#12240a";ctx.fillText(b.name,(b.x+b.w/2)*sx,(b.y+b.d/2)*sy+5);
+  }
+  /* obstacles */
+  for(const o of state.obstacles){
+    if(o.type==="tree"){
+      ctx.fillStyle="rgba(46,110,52,0.95)";
+      ctx.beginPath();ctx.arc(o.x*sx,o.y*sy,o.r*sx,0,Math.PI*2);ctx.fill();
+      ctx.strokeStyle="#bfe3a8";ctx.stroke();
+      ctx.fillStyle="#eaf7dc";ctx.fillText("🌳 "+o.h+"m",o.x*sx,o.y*sy+5);
+    }else{
+      ctx.fillStyle=o.type==="wall"?"#8a8f96":"#9a6b3f";
+      ctx.fillRect(o.x*sx,o.y*sy,Math.max(4,o.w*sx),Math.max(4,o.d*sy));
+      ctx.strokeStyle="#f0e2c8";ctx.lineWidth=1.5;
+      ctx.strokeRect(o.x*sx,o.y*sy,Math.max(4,o.w*sx),Math.max(4,o.d*sy));
+      ctx.fillStyle="#fff";ctx.fillText(o.h+"m",(o.x+o.w/2)*sx,(o.y+o.d/2)*sy+5);
+    }
+  }
+  /* north + sun arrow */
+  ctx.fillStyle="#fff";ctx.font="bold 16px system-ui";ctx.textAlign="left";
+  ctx.fillText("N ↑",10,22);
+  if(sun.altitude>0){
+    const az=sun.azimuth*D2R,cx=W-56,cy=56,len=34;
+    const ex=cx+Math.sin(az)*len,ey=cy-Math.cos(az)*len;
+    ctx.strokeStyle="#ffc94d";ctx.lineWidth=3;
+    ctx.beginPath();ctx.moveTo(cx,cy);ctx.lineTo(ex,ey);ctx.stroke();
+    ctx.fillStyle="#ffc94d";ctx.beginPath();ctx.arc(ex,ey,7,0,Math.PI*2);ctx.fill();
+  }
+}
+function refresh(){
+  $("vLat").textContent=state.lat.toFixed(1)+"°";
+  $("vDate").textContent=dateLabel(state.day);
+  $("vTime").textContent=fmtHour(state.hour);
+  $("vHeight").textContent=state.height.toFixed(1)+" m";
+  $("vWidth").textContent=state.width+" m";
+  const sun=solarPosition(state.lat,state.day,state.hour);
+  const ss=sunriseSunset(state.lat,state.day);
+  $("stAlt").textContent=sun.altitude.toFixed(1)+"°"+(sun.altitude<=0?"（夜間）":"");
+  $("stAz").textContent=sun.azimuth.toFixed(0)+"°";
+  $("stSun").textContent=ss.polar==="day"?"永晝":ss.polar==="night"?"永夜":
+    fmtHour(ss.sunrise)+" / "+fmtHour(ss.sunset);
+  $("stDay").textContent=ss.dayLength.toFixed(1)+" 小時";
+  draw();
+  const ranked=rankBeds(state.beds,state.obstacles,state.lat,state.day);
+  if(!ranked.length){$("bedTable").innerHTML="<p class='note'>尚無菜畦 — 用菜畦工具在畫布上點按新增。</p>";
+    $("advice").textContent="";}
+  else{
+    let html="<table><tr><th>菜畦</th><th>直射日照</th><th>分類</th><th>適合植物</th></tr>";
+    for(const r of ranked)
+      html+="<tr><td>"+r.name+"</td><td>"+r.hours.toFixed(1)+" 小時</td><td>"+
+        r.class.label+"</td><td>"+r.class.plants+"</td></tr>";
+    $("bedTable").innerHTML=html+"</table>";
+    const best=ranked[0],worst=ranked[ranked.length-1];
+    $("advice").textContent="☀️ 喜陽植物首選「"+best.name+"」（"+best.hours.toFixed(1)+
+      " 小時）；🌿 耐陰植物放在「"+worst.name+"」（"+worst.hours.toFixed(1)+" 小時）。";
+  }
+  return ranked;
+}
+function setTool(t){
+  state.tool=t;
+  for(const [id,name] of [["toolFence","fence"],["toolWall","wall"],["toolTree","tree"],
+      ["toolBed","bed"],["toolErase","erase"]])
+    $(id).setAttribute("aria-pressed",name===t?"true":"false");
+}
+function placeAt(mx,my){
+  const h=state.height;
+  if(state.tool==="fence")
+    state.obstacles.push({type:"fence",x:clamp(mx-2.5,0,state.width-5),y:clamp(my-0.15,0,depthM()-0.3),w:5,d:0.3,h});
+  else if(state.tool==="wall")
+    state.obstacles.push({type:"wall",x:clamp(mx-2,0,state.width-4),y:clamp(my-0.25,0,depthM()-0.5),w:4,d:0.5,h});
+  else if(state.tool==="tree")
+    state.obstacles.push({type:"tree",x:mx,y:my,r:1.5,h});
+  else if(state.tool==="bed"){
+    state.bedSeq++;
+    state.beds.push({name:"菜畦 "+state.bedSeq,x:clamp(mx-1.75,0,state.width-3.5),
+      y:clamp(my-1,0,depthM()-2),w:3.5,d:2});
+  }else if(state.tool==="erase"){
+    let bi=-1,bd=1e9;
+    state.beds.forEach((b,i)=>{const d=Math.hypot(mx-(b.x+b.w/2),my-(b.y+b.d/2));
+      if(d<bd){bd=d;bi=i;}});
+    let oi=-1,od=1e9;
+    state.obstacles.forEach((o,i)=>{
+      const cx=o.type==="tree"?o.x:o.x+o.w/2,cy=o.type==="tree"?o.y:o.y+o.d/2;
+      const d=Math.hypot(mx-cx,my-cy);if(d<od){od=d;oi=i;}});
+    if(bi>=0&&bd<=od)state.beds.splice(bi,1);
+    else if(oi>=0)state.obstacles.splice(oi,1);
+  }
+  refresh();
+}
+if(canvas&&canvas.addEventListener)canvas.addEventListener("pointerdown",e=>{
+  const r=canvas.getBoundingClientRect();
+  const mx=(e.clientX-r.left)/r.width*state.width;
+  const my=(e.clientY-r.top)/r.height*depthM();
+  placeAt(clamp(mx,0,state.width),clamp(my,0,depthM()));
+});
+for(const [id,name] of [["toolFence","fence"],["toolWall","wall"],["toolTree","tree"],
+    ["toolBed","bed"],["toolErase","erase"]])
+  $(id).addEventListener("click",()=>setTool(name));
+$("rngLat").addEventListener("input",e=>{state.lat=+e.target.value;refresh();});
+$("rngDate").addEventListener("input",e=>{state.day=+e.target.value;refresh();});
+$("rngTime").addEventListener("input",e=>{state.hour=+e.target.value;refresh();});
+$("rngHeight").addEventListener("input",e=>{state.height=+e.target.value;refresh();});
+$("rngWidth").addEventListener("input",e=>{state.width=+e.target.value;refresh();});
+$("btnHeat").addEventListener("click",()=>{
+  state.heat=!state.heat;
+  $("btnHeat").setAttribute("aria-pressed",state.heat?"true":"false");draw();});
+$("btnPreset").addEventListener("click",()=>{preset();refresh();});
+$("btnClear").addEventListener("click",()=>{
+  state.obstacles=[];state.beds=[];state.bedSeq=0;refresh();});
+let timer=null;
+$("btnPlay").addEventListener("click",()=>{
+  state.playing=!state.playing;
+  $("btnPlay").textContent=state.playing?"⏸ 暫停":"▶ 播放全天";
+  if(state.playing){
+    const ss=sunriseSunset(state.lat,state.day);
+    if(state.hour>=(ss.sunset||19))state.hour=ss.sunrise||5;
+    timer=setInterval(()=>{
+      state.hour+=0.2;
+      const s2=sunriseSunset(state.lat,state.day);
+      if(state.hour>(s2.sunset||19)){state.hour=s2.sunrise||5;}
+      $("rngTime").value=state.hour;refresh();
+    },220);
+  }else if(timer){clearInterval(timer);timer=null;}
+});
+refresh();
+
+window.__app={declination,solarPosition,sunriseSunset,shadowVector,pointInShadow,
+  sunHours,heatmap,classify,rankBeds,state,preset,placeAt,setTool,refresh,draw,depthM};
+</script>
+</body>
+</html>
